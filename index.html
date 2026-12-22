@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>The Peacemaker and Hawkeye Mafia Love Story</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0d1b2a;color:#fff;font:16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;position:fixed;inset:0}
+#hud{position:fixed;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top));text-shadow:0 1px 3px #000;pointer-events:none}
+#goal{color:#ffb000;font-weight:700}
+#pad{position:fixed;left:16px;bottom:calc(24px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;background:#fff2;border:2px solid #fff6}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffa}
+#btns{position:fixed;right:12px;bottom:calc(24px + env(safe-area-inset-bottom));display:grid;gap:10px}
+button{font:700 16px system-ui;border:0;border-radius:30px;padding:13px 22px;background:#ffb000;color:#000}
+#fire{background:#e63946;color:#fff;padding:22px}
+#sheet{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:20px 20px calc(28px + env(safe-area-inset-bottom));text-align:center;background:linear-gradient(#0000 20%,#0d1b2af5 60%)}
+#sheet[hidden]{display:none}
+#face svg{width:150px;height:170px}
+h2{margin:0;color:#ffb000}p{margin:0;max-width:34em;line-height:1.5}
+</style></head><body>
+<div id="hud"><div id="goal"></div><div id="stat"></div><div id="nav" style="text-align:center;margin-top:6px"><div id="arrow" style="font-size:44px;line-height:1;color:#ffb000">▲</div><div id="dist" style="font-weight:700"></div></div></div>
+<div id="pad"><div id="knob"></div></div>
+<div id="btns"><button id="call">📱 Gang</button><button id="car">🚗 Car</button><button id="fire">FIRE</button></div>
+<div id="sheet"><div id="face"></div><h2 id="who"></h2><p id="text"></p><div id="opts"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),T=THREE;
+// cartoon faces: skin, hair colour, long hair, beard
+const LOOK={P:['The Peacemaker','#c98b6b','#15100f',0,1],H:['Hawkeye (Diya)','#d6a07c','#17100e',1,0],V:['Vulture','#b87b56','#777',0,1],M:['Micheal','#e0ac88','#6b3f22',0,0],U:['Mustafa','#a86f4c','#111',0,1],F:['Phillip','#d9a77f','#b08040',0,0],E:['Eka','#d9a77f','#3b2418',1,0],S:['Stewart','#efc3a4','#a5632a',0,0]};
+function face(k){const[,s,h,l,b]=LOOK[k];return`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
+${l?`<path d="M25 225Q5 20 100 14Q195 20 175 225Z" fill="${h}"/>`:''}
+<ellipse cx="100" cy="120" rx="${l?64:60}" ry="${l?76:82}" fill="${s}"/>
+<path d="${l?'M36 112Q34 30 108 32Q170 40 166 130Q150 70 112 48Q85 85 36 112Z':'M38 105Q25 40 62 30L55 12Q100 0 150 28Q178 50 162 108Q155 66 135 60Q90 48 52 70Z'}" fill="${h}"/>
+${b?`<path d="M42 135Q48 215 100 214Q152 215 158 135Q145 178 125 170Q100 155 75 170Q55 178 42 135Z" fill="${h}"/><path d="M72 168Q100 152 128 168Q100 164 72 168Z" stroke="${h}" stroke-width="8"/>`:''}
+<g stroke="${h}" stroke-width="${l?4:8}" fill="none" stroke-linecap="round"><path d="M55 97Q73 88 90 97M110 97Q127 88 145 97"/></g>
+<g fill="#fff"><ellipse cx="73" cy="114" rx="14" ry="8"/><ellipse cx="127" cy="114" rx="14" ry="8"/></g>
+<g fill="#3a1f14"><circle cx="73" cy="114" r="7"/><circle cx="127" cy="114" r="7"/></g><g fill="#fff"><circle cx="76" cy="111" r="2"/><circle cx="130" cy="111" r="2"/></g>
+<path d="M98 112Q92 145 88 148Q100 157 112 148" fill="none" stroke="#8a533c" stroke-width="3"/>
+<path d="M82 178Q100 ${l?196:185} 118 178Q100 182 82 178Z" fill="#b4545c" stroke="#b4545c" stroke-width="3"/></svg>`}
+const R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x1b2a4a);S.fog=new T.Fog(0x1b2a4a,60,170);
+const C=new T.PerspectiveCamera(65,1,.1,400);
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}onresize=size;size();
+S.add(new T.HemisphereLight(0xc4d4ff,0x443322,1));const sun=new T.DirectionalLight(0xffd9a0,.6);sun.position.set(30,60,20);S.add(sun);
+const mat=c=>new T.MeshLambertMaterial({color:c});
+function add(geo,c,x,y,z,p=S){const m=new T.Mesh(geo,mat(c));m.position.set(x,y,z);p.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>add(new T.BoxGeometry(w,h,d),c,x,y,z,p),ball=(r,c,x,y,z,p)=>add(new T.SphereGeometry(r,14,12),c,x,y,z,p),tube=(a,b,h,c,x,y,z,p)=>add(new T.CylinderGeometry(a,b,h,12),c,x,y,z,p);
+box(240,1,240,0x33363d,0,-.5,0);
+const walls=[];
+for(let x=-80;x<=80;x+=40)for(let z=-80;z<=80;z+=40){box(27,.3,27,0x77736a,x,.15,z);walls.push([x,z,11.5]);
+ for(const[i,j]of[[-6,-6],[6,6],[-6,6],[6,-6]]){const h=6+Math.abs(x*3+z+i*2+j)%14;box(10,h,10,[0x9c4a3c,0x2f6f6a,0xb98a3e,0x56618f][Math.abs(i+x/40+j*2)%4|0],x+i,h/2,z+j);for(let y=2;y<h-1;y+=3)box(10.1,.8,6,0xffdf8a,x+i,y,z+j)}}
+function human(k,shirt){const g=new T.Group(),[,s,h,l,b]=LOOK[k]||LOOK.U,sk=new T.Color(s).getHex(),hc=new T.Color(h).getHex();
+ g.legs=[-.17,.17].map(x=>{const p=new T.Group();p.position.set(x,1.05,0);g.add(p);tube(.15,.11,.55,0x222831,0,-.25,0,p);tube(.11,.08,.5,0x222831,0,-.75,0,p);box(.2,.12,.36,0x0a0a0a,0,-1,.07,p);return p});
+ tube(.22,l?.3:.24,.3,l?shirt:0x222831,0,1.1,0,g);tube(l?.3:.42,l?.2:.25,.75,shirt,0,1.6,0,g).scale.z=.65;
+ for(const x of[-1,1]){const a=new T.Group();a.position.set(x*(l?.35:.47),1.9,0);a.rotation.z=x*.12;g.add(a);ball(.12,shirt,0,0,0,a);tube(.1,.08,.45,shirt,0,-.25,0,a);tube(.075,.06,.4,sk,0,-.66,0,a);ball(.08,sk,0,-.9,0,a)}
+ tube(.1,.11,.18,sk,0,2.04,0,g);ball(.27,sk,0,2.34,0,g).scale.y=1.18;
+ ball(.29,hc,0,2.43,-.06,g);if(l)tube(.25,.34,.75,hc,0,2.05,-.18,g);
+ const m=new T.Mesh(new T.PlaneGeometry(.56,.65),new T.MeshBasicMaterial({map:new T.TextureLoader().load('data:image/svg+xml,'+encodeURIComponent(face(k in LOOK?k:'U'))),transparent:true}));m.position.set(0,2.35,.3);g.add(m);S.add(g);return g}
+const car=new T.Group();box(2.4,.6,4.6,0xd00000,0,.75,0,car);box(2,.6,2,0x111a2e,0,1.3,-.3,car);for(const x of[-1.2,1.2])for(const z of[-1.5,1.5]){tube(.5,.5,.4,0x080808,x,.5,z,car).rotation.z=Math.PI/2}S.add(car);
+const hero=new T.Group(),mate=new T.Group();let me3=null,love=null,boss=null;
+const beacon=box(1.2,30,1.2,0xffb000,0,15,0);beacon.material=new T.MeshBasicMaterial({color:0xffb000,transparent:true,opacity:.35});
+const MS=[
+{n:'Mission 1: Classmates to Forever',k:'P',love:1,at:[-60,-20],steps:[
+ {alone:1,say:[['N','GMC, Greenlife Medical College. Late night. Mohin is scrolling Facebook and stops at one picture: Diya.'],['P','Which batch are you on? GMC koro?',0,'Send'],['H','I am your classmate! You never noticed me because you are always by yourself. But I know you... your reputation is notorious.'],['P','Then let me give you a better story to tell.'],['N','Six months of messages. Good morning, lecture notes, silly fights, 3 a.m. talks. Mohin falls in love.'],['H','Why are you still awake?'],['P','Because you are.']],to:[-20,-20],d:[-20,-22.6],g:'Walk to campus and find Eka'},
+ {walk:1,say:[['P','Eka, you are her friend. I like Diya. A lot.'],['E','Diya is like a foreigner. She will not accept you, because you are not a foreigner.']],to:[-60,-60],g:'Walk home',setup:'E'},
+ {walk:1,alone:1,say:[['N','That night Mohin cried alone. But he could not stop loving her.'],['N','Months later: the RFST trip, a picnic spot. Both medical students are going by bus.']],to:[60,-60],d:[60,-62.6],g:'Ride the bus to RFST',bus:1},
+ {walk:1,say:[['N','They chat every day, but face to face both of them go silent.'],['H','Um... hi.'],['P','Hi. You... came by bus?'],['H','We came on the SAME bus, Mohin.']],to:[60,20],g:'Walk the long 6 km road to the chocolate shop',follow:0},
+ {walk:1,alone:1,say:[['N','Six kilometres, only for chocolates. His feet hurt. His heart does not care.',0,'Buy chocolates']],to:[60,60],d:[60,57.4],g:'Take the chocolates to Diya'},
+ {walk:1,say:[['P','I walked a little. These are for you.',()=>gift(0x6b3a1f),'Give chocolates'],['H','You walked six kilometres? Mad boy. Thank you.',()=>hearts()]],to:[-20,60],follow:1,g:'Walk together around the picnic spot'},
+ {say:[['N','Yet Eka’s words stayed with him, and he wept for a whole week.'],['N','On the bus home, he sends her a poem.'],['P','Your name is the quiet page I read at night, and every road I walk ends where you are.',0,'Send poem'],['H','Mohin! We are FRIENDS.'],['N','He cries. He waits. He prays that she will call.'],['H','I am sorry. I was harsh yesterday.'],['P','I would wait a thousand yesterdays.'],['N','6 December 2023'],['P','Diya, I love you. Not as a friend.',0,'Confess'],['N','Winter vacation. He goes to his hometown and tries to impress her every single night.'],['P','Did you eat? Did you sleep? Did you miss me even a little?'],['H','A little. Maybe more than a little.']],to:[20,20],d:[20,17.4],walk:1,g:'23 December: return to Dhaka and meet Diya'},
+ {say:[['P','From the first picture to this moment, it has been you. Diya, will you be mine?',()=>gift(0xc1121f),'Propose'],['H','Yes. Yes, Mohin.',()=>hearts()],['N','He holds her tight.',()=>hug(.6),'Hug her'],['N','Their first kiss. 23 December 2023, the day everything began.',()=>{hug(.4);hearts()},'Kiss her']]}]},
+{n:'Mission 2: Rise of the Peacemaker',k:'P',love:1,at:[-20,-60],steps:[
+ {say:[['N','A few months later, the Dhaka mafia calls: come back.'],['P','Diya, they want me back. I will only go if you say yes.'],['H','Go. Become the king. But come home to me every night.'],['P','Always, my queen.',()=>hugLove()]],to:[60,-20],g:'Collect the 7 billion starting fund',walk:0},
+ {say:[['N','7 billion secured. The climb begins.'],['N','Russian dealers offer forbidden weapons at a shockingly low price.',()=>{dmg=3},'Make the deal']],f:8,to:[60,-20],g:'Take the Dhaka underworld to the top'},
+ {say:[['N','The Dhaka mafia is now number one. Next: London.']],to:[20,60],g:'Meet Stewart, boss of the London mafia',setup:'S'},
+ {say:[['S','Peacemaker. London has heard of you.'],['P','Then London should be my friend.'],['S','Allies. To Dhaka and London!']],to:[-60,20],d:[-60,17.4],g:'Go to Diya with a surprise'},
+ {say:[['P','One heart-shaped lighter for you, one for me. Our signature of love.',()=>gift(0xff3366),'Give the lighter'],['H','Whenever you are far, I will light it and think of you.',()=>hearts()],['N','They become the most famous couple in the underworld.'],['N','They kiss and hold each other like the world has stopped.',()=>{hug(.4);hearts()},'Kiss']],to:[20,-60],walk:1,follow:1,g:'Walk hand in hand to the classroom'},
+ {say:[['N','The same classmates. The same classroom. Today, a wedding.',()=>classroom()],['P','I take you as my wife, in every life.'],['H','I take you, my notorious, gentle husband.'],['N','Married.',()=>{hug(.4);hearts()},'Kiss the bride'],['P','I love you more than my life. Everything I own is now yours. You are my heir.'],['H','I do not want your empire. I want you.']]}]},
+{n:'Mission 3: The Betrayal',k:'H',b:'V',at:[20,20],steps:[
+ {say:[['V','Diya, The Peacemaker’s throne will be mine. Help me kill him and you will rule beside me.'],['H','Mohiuddin, Vulture is texting me. He wants you dead.'],['H','I will act as your betrayer. I will take down your soldiers, win his trust, and end him.'],['P','It is dangerous... but I trust you with my life, Hawkeye.']],go:1,g:'Drive to the Peacemaker’s outpost'},
+ {say:[['H','Vulture is watching. There is no turning back now.']],f:4,g:'Attack the outpost soldiers'},
+ {say:[['V','You shot your own husband’s men. Now I trust you. Come closer.'],['H','You trusted the wrong woman. Nobody touches my Peacemaker.'],['V','What... you tricked me?',()=>drop()]],f:6,g:'Vulture is down. Escape his guards'},
+ {say:[['P','You did it. My brave Hawkeye.'],['H','For you, always.']]}]},
+{n:'Mission 4: The Last Friend',k:'P',b:'M',at:[60,-20],steps:[
+ {say:[['P','My will is signed. Everything I own goes to my wife, Diya. She is my heir.'],['F','Micheal, drink and listen. Peacemaker will take your empire. Why else make her his heir?'],['M','My best friend... would do that to me?'],['M','Peacemaker! Exchange wives with me. I want to see that lucky girl.'],['P','Never say that again.'],['M','Then I declare war!']],go:1,g:'War! Go to Micheal’s Roman fortress'},
+ {say:[['P','You were my best friend, Micheal.']],f:9,g:'Defeat the Roman guards'},
+ {say:[['M','Phillip said you would take everything...'],['P','You believed him, and you insulted my wife.'],['M','Forgive me...',()=>drop()],['P','The war is over. But I have lost a friend.']]}]},
+{n:'Mission 5: Forever, Three Years Later',k:'P',b:'U',at:[-20,60],steps:[
+ {say:[['N','Three years later, the traitor Mustafa kidnaps Hawkeye.']],go:1,g:'Find Diya'},
+ {say:[['P','Take every single penny. Just release her.'],['U','First I want to touch your wife in front of you. Let her hold my hand... or come to my bed.'],['N','Surrounded by guards, The Peacemaker grabs his gun from the floor.']],f:10,g:'Shoot your way to Diya'},
+ {say:[['N','Mustafa lies wounded. The Peacemaker frees Diya.',()=>{drop();hug(1.3)}],['H','I love you more than my own life.'],['P','You are my whole world, Diya.'],['N','They share a kiss.',()=>hug(.45)],['N','As they turn to escape, his phone rings.',()=>hug(2)],['U','Look ten metres behind you. My gun is on her. One bullet left.',()=>{boss=human('U',0x3a0ca3);boss.position.set(love.position.x,0,love.position.z+10);boss.rotation.y=Math.PI}],
+  ['N','The Peacemaker runs, holds her tight, and the bullet hits him.',()=>{hug(.6);tracer(boss.position,me3.position)}],['H','You will never touch us again!',()=>{tracer(love.position,boss.position);drop()}],
+  ['N','He falls into Hawkeye’s lap.',()=>{me3.rotation.set(-Math.PI/2,0,Math.PI/2);me3.position.set(love.position.x+1.2,.4,love.position.z);love.position.y=-.7}],
+  ['H','No, no! I am calling an ambulance. Stay with me!'],['P','Baby, don’t worry... I am beyond saving. Look at me.'],['P','Before you, I had an empire. With you, I had a home.'],['P','Your smile was my peace. Every fight, every road, led me back to you.'],['H','You promised me forever.'],['P','Live, Diya. Laugh again. My love stays with you. Now kiss my forehead.'],['N','She kisses his forehead.'],['P','Goodbye, my love. I will wait for you in heaven.'],['H','MOHIUDDIN!!!'],['N','The End.']]}]}];
+let dmg=1,props=[],foes=[],gang=[],shots=[],q=[],after,m=0,i=0,hp=100,drive=false,on=false,fight=false,target=null,cool=0,t=0;
+function drop(){if(boss)S.remove(boss);boss=null}
+function hug(d){me3.position.set(love.position.x,0,love.position.z-d);me3.rotation.set(0,0,0);love.rotation.y=Math.PI}
+function clearProps(){props.forEach(o=>S.remove(o));props=[]}
+function gift(c){const b=box(.4,.28,.2,c,love.position.x,1.5,love.position.z-.5);b.life=6;shots.push(b)}
+function hearts(){for(let j=0;j<12;j++){const h=ball(.11,0xff3366,love.position.x+Math.random()*2-1,1.5+Math.random()*2,love.position.z+Math.random()-1);h.life=4;h.rise=.5;shots.push(h)}}
+function hugLove(){love.position.set(me3.position.x,0,me3.position.z+.6);love.rotation.y=Math.PI;love.visible=true;hearts()}
+function classroom(){const x=me3.position.x,z=me3.position.z+1;props.push(box(.2,2.4,7,0x1f4d3a,x-3.5,2,z),box(.1,.2,3,0xffffff,x-3.35,2.4,z));for(const d of[-3,3])for(const e of[-2,0])props.push(box(1,.8,1.4,0x8b5a2b,x+e,.4,z+d))}
+function sheet(name,text,buttons,k){$('sheet').hidden=false;$('who').textContent=name;$('text').textContent=text;$('face').innerHTML=k&&LOOK[k]?face(k):'';$('opts').innerHTML='';for(const[l,f]of buttons){const b=document.createElement('button');b.textContent=l;b.style.margin='4px';b.onclick=f;$('opts').append(b)}}
+function talk(){const l=q.shift();if(!l){$('sheet').hidden=true;return after()}if(l[2])l[2]();sheet(LOOK[l[0]]?LOOK[l[0]][0]:'',l[1],[[l[3]||'Next',talk]],l[0])}
+function menu(){on=false;sheet('The Peacemaker and Hawkeye','A mafia love story. Choose a mission.',MS.map((x,n)=>[x.n,()=>start(n)]))}
+function start(n){m=n;i=0;hp=100;dmg=1;clearProps();LOOK.P[0]=n?'The Peacemaker':'Mohin';drive=false;drop();[...foes,...gang].forEach(p=>S.remove(p));foes=[];gang=[];if(me3){S.remove(me3);S.remove(love)}
+ const k=MS[n].k,[x,z]=MS[n].at;me3=human(k,k=='H'?0x111111:0x14213d);love=human(k=='H'?'P':'H',k=='H'?0x14213d:0xc9184a);
+ me3.position.set(-60,0,-60);car.position.set(-55,0,-60);car.rotation.y=0;love.position.set(k=='H'?-63:x,0,k=='H'?-58:z+3);love.rotation.y=Math.PI;
+ if(MS[n].b){boss=human(MS[n].b,0x3a0ca3);boss.position.set(x,0,z);boss.rotation.y=Math.PI}step()}
+function step(){const M=MS[m],s=M.steps[i];on=false;target=null;fight=false;jx=jy=0;
+ if(!s)return m<MS.length-1?sheet('Mission complete',M.n,[['Next mission',()=>start(m+1)],['Menu',menu]],M.k):sheet('The End','The Peacemaker and Hawkeye: a love that outlived the war.',[['Play again',menu]],'H');
+ if(love){love.visible=!s.alone}
+ car.visible=!s.walk||!!s.bus;car.scale.set(1,1,1);if(s.bus){car.scale.set(1.2,1.9,1.7);car.position.set(me3.position.x+4,0,me3.position.z)}
+ if(s.walk){drive=false;me3.visible=true}
+ if(s.setup){drop();boss=human(s.setup,0x3a0ca3);const[a,b]=s.setup=='E'?[-20,-22.6]:[20,57.4];boss.position.set(a,0,b);boss.rotation.y=Math.PI;love.visible=false}
+ q=[...s.say];after=()=>{if(s.d){love.position.set(s.d[0],0,s.d[1]);love.rotation.y=Math.PI;love.visible=true}if(s.to&&!s.f){target=s.to;on=true}else if(s.go){target=M.at;on=true}else if(s.f){fight=on=true;hp=100;spawn(s.f,s.to||M.at)}else{i++;step()}};talk()}
+function spawn(n,[x,z]){for(let j=0;j<n;j++){const f=human('F',0x6a040f),d=7+(j>>2)*4,[a,b]=[[1,0],[-1,0],[0,1],[0,-1]][j%4];f.position.set(x+a*d,0,z+b*d);f.hp=3;f.cd=1+Math.random()*2;foes.push(f)}}
+function push(p,r){for(const[x,z,h]of walls){const dx=p.x-x,dz=p.z-z,ox=h+r-Math.abs(dx),oz=h+r-Math.abs(dz);if(ox>0&&oz>0){if(ox<oz)p.x+=Math.sign(dx)*ox;else p.z+=Math.sign(dz)*oz}}p.x=Math.max(-115,Math.min(115,p.x));p.z=Math.max(-115,Math.min(115,p.z))}
+function tracer(a,b){const l=new T.Line(new T.BufferGeometry().setFromPoints([a.clone().setY(1.6),b.clone().setY(1.6)]),new T.LineBasicMaterial({color:0xffee00}));l.life=.25;S.add(l);shots.push(l)}
+const near=(p,r)=>foes.filter(f=>f.position.distanceTo(p)<r).sort((a,b)=>a.position.distanceTo(p)-b.position.distanceTo(p))[0];
+function hit(f,n){f.hp-=n;if(f.hp<=0){S.remove(f);foes=foes.filter(x=>x!==f)}}
+function fire(){if(!on||!fight||cool>0)return;cool=.25;const me=drive?car:me3,f=near(me.position,35);if(!f)return;if(!drive)me.rotation.y=Math.atan2(f.position.x-me.position.x,f.position.z-me.position.z);tracer(me.position,f.position);hit(f,dmg)}
+$('fire').onpointerdown=fire;
+$('car').onclick=()=>{if(!on)return;if(drive){drive=false;me3.visible=true;me3.position.copy(car.position);me3.position.x+=2.3;push(me3.position,.6)}else if(car.visible&&me3.position.distanceTo(car.position)<7){drive=true;me3.visible=false}};
+$('call').onclick=()=>{if(!on||gang.length)return;for(const x of[-3,3]){const g=human('F',0x2a9d8f);g.position.copy(drive?car.position:me3.position);g.position.x+=x;g.off=x;g.cd=0;gang.push(g)}};
+let jx=0,jy=0,pid=null;const keys={},pad=$('pad'),move=e=>{if(e.pointerId!==pid)return;const r=pad.getBoundingClientRect(),x=(e.clientX-r.left-60)/50,y=(e.clientY-r.top-60)/50,l=Math.max(1,Math.hypot(x,y));jx=x/l;jy=y/l;$('knob').style.transform=`translate(${jx*35}px,${jy*35}px)`};
+pad.onpointerdown=e=>{pid=e.pointerId;pad.setPointerCapture(pid);move(e)};pad.onpointermove=move;pad.onpointerup=pad.onpointercancel=()=>{pid=null;jx=jy=0;$('knob').style.transform=''};
+onkeydown=e=>{keys[e.key]=1;if(e.key==' ')fire()};onkeyup=e=>keys[e.key]=0;
+let last=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;shots.forEach(l=>{if(l.rise)l.position.y+=l.rise*dt});shots=shots.filter(l=>(l.life-=dt)>0||(S.remove(l),false));
+ if(!me3)return R.render(S,C);const me=drive?car:me3;
+ if(on){t+=dt;cool-=dt;const x=jx||((keys.ArrowRight||0)-(keys.ArrowLeft||0)),y=jy||((keys.ArrowDown||0)-(keys.ArrowUp||0));
+  me.rotation.y-=x*dt*(drive?1.8*Math.min(1,Math.abs(y)*2)*(y>0?-1:1):2.8);const v=-y*(drive?24:9);me.position.x+=Math.sin(me.rotation.y)*v*dt;me.position.z+=Math.cos(me.rotation.y)*v*dt;push(me.position,drive?1.8:.6);
+  me3.legs.forEach((l,j)=>l.rotation.x=Math.sin(t*12+j*Math.PI)*Math.abs(y)*.7);if(drive)me3.position.copy(car.position);
+  const st=MS[m].steps[i];if(st&&st.follow){love.visible=true;const w=me.position.clone().sub(love.position);w.x+=1.2;const d=w.length();if(d>2){love.position.addScaledVector(w.normalize(),Math.min(d,11*dt));love.rotation.y=Math.atan2(w.x,w.z)}}
+  for(const f of[...foes]){f.cd-=dt;const d=f.position.distanceTo(me.position);if(d<24){f.rotation.y=Math.atan2(me.position.x-f.position.x,me.position.z-f.position.z);if(f.cd<0){f.cd=2+Math.random()*1.5;tracer(f.position,me.position);if(Math.random()<.5)hp-=drive?1:3}}}
+  for(const g of gang){g.cd-=dt;const v=me.position.clone();v.x+=g.off;v.z-=3;v.sub(g.position);const d=v.length();if(d>40)g.position.copy(me.position);else if(d>2){g.position.addScaledVector(v.normalize(),Math.min(d,11*dt));g.rotation.y=Math.atan2(v.x,v.z);push(g.position,.6)}const f=near(g.position,18);if(f&&g.cd<0){g.cd=1.3;tracer(g.position,f.position);hit(f,1)}}
+  if(target&&Math.hypot(me.position.x-target[0],me.position.z-target[1])<12){if(drive){drive=false;me3.visible=true}me3.position.set(target[0],0,target[1]-4);me3.rotation.y=0;if(st&&st.follow){love.position.set(target[0],0,target[1]-2.6);love.rotation.y=Math.PI}i++;step()}
+  else if(fight){if(hp<=0){on=false;sheet('You are down','Your love still needs you.',[['Retry mission',()=>start(m)],['Menu',menu]],MS[m].k)}else if(!foes.length){i++;step()}}}
+ beacon.visible=!!target;if(target)beacon.position.set(target[0],15,target[1]);
+ $('goal').textContent=(MS[m].steps[i]||{}).g||'';$('stat').textContent=`Health ${Math.max(0,hp)}`+(fight?` | Enemies ${foes.length}`:'');
+ const p=me.position;
+ if(on){const d=drive?13:7,a=me.rotation.y;C.position.set(p.x-Math.sin(a)*d,drive?7:4.5,p.z-Math.cos(a)*d);C.lookAt(p.x,2,p.z)}
+ else{C.position.set(p.x+6,3,p.z+1);C.lookAt(p.x,.6,p.z+1)}
+ const e=fight?near(p,999):null,goal=target||(e&&[e.position.x,e.position.z]);$('nav').hidden=!(on&&goal);
+ if(on&&goal){const dx=goal[0]-p.x,dz=goal[1]-p.z;$('arrow').style.transform=`rotate(${me.rotation.y-Math.atan2(dx,dz)}rad)`;$('dist').textContent=(target?'Gold light: ':'Nearest enemy: ')+Math.round(Math.hypot(dx,dz))+' m'}
+ R.render(S,C)}
+menu();requestAnimationFrame(loop);
+</script></body></html>
