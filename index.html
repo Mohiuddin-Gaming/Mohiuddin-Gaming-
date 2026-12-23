@@ -829,8 +829,14 @@
       }
       return null;
     }
-    if ('speechSynthesis' in window && window.speechSynthesis.onvoiceschanged !== undefined) {
-      window.speechSynthesis.onvoiceschanged = function () { getBestVoice(true); };
+    if ('speechSynthesis' in window) {
+      // Ask Safari to populate its available system voices.
+      try { window.speechSynthesis.getVoices(); } catch (e) {}
+      if (window.speechSynthesis.onvoiceschanged !== undefined) {
+        window.speechSynthesis.onvoiceschanged = function () {
+          try { window.speechSynthesis.getVoices(); } catch (e) {}
+        };
+      }
     }
     var voiceNow = null, voiceId = 0;
     function stopVoice() {
@@ -838,23 +844,48 @@
       if (voiceNow) { try { voiceNow.stop(); } catch (e) {} voiceNow = null; }
       if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
     }
+    // iOS Safari can drop speech if cancel() and speak() happen in the same
+    // task, and its voice list may arrive asynchronously. Delay the utterance,
+    // resume the synthesizer, and always allow the device's default voice.
     function speakFallback(who, txt) {
-      if (!STATE.voice || !('speechSynthesis' in window)) return;
+      if (!STATE.voice || !('speechSynthesis' in window) || !txt) return;
+      var synth = window.speechSynthesis;
+      var requestId = voiceId;
       try {
-        window.speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(txt);
-        var isF = (who === 'diya');
-        var v = getBestVoice(isF);
-        if (v) u.voice = v;
-        u.pitch = isF ? 1.12 : 0.9;
-        u.rate = 0.86;
-        var en = window.speechSynthesis.getVoices().filter(function (x) { return /^en/i.test(x.lang); });
-        var names = isF ? /samantha|ava|serena|karen|zira|female/i : /daniel|aaron|alex|arthur|david|(^| )male/i;
-        var mine = en.filter(function (x) { return names.test(x.name); });
-        var good = mine.filter(function (x) { return /premium|enhanced|natural/i.test(x.name + x.voiceURI); });
-        if (good[0] || mine[0]) u.voice = good[0] || mine[0];
-        window.speechSynthesis.speak(u);
-      } catch (e) {}
+        synth.cancel();
+        setTimeout(function () {
+          if (!STATE.voice || requestId !== voiceId) return;
+          try {
+            var u = new SpeechSynthesisUtterance(String(txt));
+            var isF = (who === 'diya');
+            var voices = synth.getVoices() || [];
+            var en = voices.filter(function (x) { return /^en(?:-|$)/i.test(x.lang || ''); });
+            var names = isF
+              ? /samantha|ava|serena|karen|moira|tessa|zira|female|jenny|aria/i
+              : /daniel|alex|fred|david|aaron|arthur|mark|guy|male/i;
+            var preferred = en.filter(function (x) { return names.test(x.name || ''); });
+            var enhanced = preferred.filter(function (x) { return /premium|enhanced|natural/i.test((x.name || '') + (x.voiceURI || '')); });
+            var chosen = enhanced[0] || preferred[0] || getBestVoice(isF);
+            if (chosen) u.voice = chosen;
+            u.lang = chosen && chosen.lang ? chosen.lang : 'en-US';
+            // Distinct synthetic character voices: deliberately slightly robotic.
+            // The actual voice timbre comes from the device's installed speech voice.
+            u.pitch = isF ? 1.28 : 0.78;
+            u.rate = isF ? 0.96 : 0.92;
+            u.volume = 1;
+            u.onerror = function (ev) {
+              // Do not silently swallow failures; make them visible in console.
+              console.warn('Character speech playback error:', ev && ev.error ? ev.error : ev);
+            };
+            if (synth.paused && synth.resume) synth.resume();
+            synth.speak(u);
+          } catch (err) {
+            console.warn('Character speech could not start:', err);
+          }
+        }, 120);
+      } catch (e) {
+        console.warn('Speech synthesis unavailable:', e);
+      }
     }
     function playClip(b64, who, txt) {
       var id = voiceId, ctx = AUDIO.ctx;
@@ -885,9 +916,12 @@
         if (onDone) onDone();
       }, dur);
       stopVoice();
-      var clip = (window.VOICE || {})[who + '|' + txt];
-      if (STATE.voice && clip) { unlockAudio(); playClip(clip, who, txt); return; }
-      speakFallback(who, txt);
+      // Always synthesize dialogue from its subtitle text. This avoids silent or
+      // unsupported embedded clips and gives Mohin and Diya distinct TTS pitches.
+      if (STATE.voice) {
+        unlockAudio();
+        speakFallback(who, txt);
+      }
     }
     function playExchange(pair) {
       if (replyT) clearTimeout(replyT);
